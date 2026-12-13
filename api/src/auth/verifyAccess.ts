@@ -1,7 +1,7 @@
 // Verifies the Cloudflare Access token that Cloudflare adds to every request
 // as the Cf-Access-Jwt-Assertion header, and returns the signed-in email.
 // Checks: signature against the team's published keys, issuer, audience tag, expiry.
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
 export interface AccessConfig {
   /** Team domain, such as your-team.cloudflareaccess.com (from Parameter Store). */
@@ -14,15 +14,28 @@ export interface AccessIdentity {
   email: string;
 }
 
-let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
+let jwks: JWTVerifyGetKey | undefined;
 let jwksDomain: string | undefined;
 
-export async function verifyAccessToken(token: string, cfg: AccessConfig): Promise<AccessIdentity> {
-  if (!jwks || jwksDomain !== cfg.teamDomain) {
-    jwks = createRemoteJWKSet(new URL(`https://${cfg.teamDomain}/cdn-cgi/access/certs`));
-    jwksDomain = cfg.teamDomain;
+/** The team's published signing keys, fetched once and cached by jose. */
+function remoteKeys(teamDomain: string): JWTVerifyGetKey {
+  if (!jwks || jwksDomain !== teamDomain) {
+    jwks = createRemoteJWKSet(new URL(`https://${teamDomain}/cdn-cgi/access/certs`));
+    jwksDomain = teamDomain;
   }
-  const { payload } = await jwtVerify(token, jwks, {
+  return jwks;
+}
+
+/**
+ * @param keys Where the signing keys come from. Defaults to the team's published
+ *   keys; tests pass a local key set instead.
+ */
+export async function verifyAccessToken(
+  token: string,
+  cfg: AccessConfig,
+  keys: JWTVerifyGetKey = remoteKeys(cfg.teamDomain),
+): Promise<AccessIdentity> {
+  const { payload } = await jwtVerify(token, keys, {
     issuer: `https://${cfg.teamDomain}`,
     audience: cfg.audience,
   });

@@ -2,13 +2,21 @@
   "name": "coffee-bar-app",
   "private": true,
   "description": "A home coffee bar: guests order from a menu of drinks the house can make, baristas claim and make them from step-by-step recipes.",
-  "workspaces": ["api", "infra", "web"],
-  "engines": { "node": ">=22" },
+  "workspaces": [
+    "api",
+    "infra",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "guard": "node scripts/check-private.mjs --all",
     "test:guard": "node --test scripts/check-private.test.mjs",
     "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test:guard && npm test --workspaces --if-present",
     "synth": "npm run synth -w infra",
     "deploy": "npm run deploy -w infra"
   }

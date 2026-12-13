@@ -1,13 +1,16 @@
 {
   "name": "@coffee-bar/infra",
   "private": true,
+  "type": "module",
   "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "synth": "cdk synth",
     "diff": "cdk diff",
     "deploy": "cdk deploy"
   },
   "dependencies": {
-    "aws-cdk-lib": "^2.170.0",
+    "aws-cdk-lib": "^2.279.0",
     "constructs": "^10.4.2"
   },
   "devDependencies": {

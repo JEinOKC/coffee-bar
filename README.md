@@ -26,8 +26,13 @@ git config core.hooksPath .githooks      # turn on the commit guard
 cp .private-values.example .private-values   # list your private values
 cp config/app.example.json config/app.local.json
 npm install
-npm run synth
+npm run build       # compile the API
+npm run typecheck   # type-check the API, infrastructure and tests
+npm test            # guard, API and infrastructure tests
+npm run synth       # CloudFormation template from placeholder settings; no deploy
 ```
+
+`npm run synth` needs no AWS credentials. `npm test` synthesizes the stack in memory, so it needs none either.
 
 Deployed settings come from Parameter Store; see [docs/configuration.md](docs/configuration.md).
 
