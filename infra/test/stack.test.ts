@@ -2,9 +2,12 @@
 // checks the parts that keep the app private and its data safe.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { CoffeeBarStack } from '../lib/coffee-bar-stack.js';
+import { CoffeeBarStack, checkHostnameSettings } from '../lib/coffee-bar-stack.js';
 
 const app = new App();
 const stack = new CoffeeBarStack(app, 'Test', {
@@ -110,5 +113,75 @@ test('with an address, the API may send email only from it', () => {
         }),
       ]),
     },
+  });
+});
+
+test('without a screens build, nothing is uploaded', () => {
+  template.resourceCountIs('Custom::CDKBucketDeployment', 0);
+});
+
+// A stand-in for web/dist with the shape Vite builds.
+const fakeDist = mkdtempSync(join(tmpdir(), 'coffee-dist-'));
+mkdirSync(join(fakeDist, 'assets'));
+writeFileSync(join(fakeDist, 'index.html'), '<!doctype html><div id="root"></div>');
+writeFileSync(join(fakeDist, 'assets', 'index-abc123.js'), 'console.log(1)');
+
+test('with a screens build, assets get long caching, pages none, and the cache is cleared', () => {
+  const withSite = Template.fromStack(
+    new CoffeeBarStack(new App(), 'WithSite', {
+      env: { region: 'us-east-1' },
+      parameterPrefix: '/coffee-bar',
+      webDistPath: fakeDist,
+    }),
+  );
+  const uploads = Object.values(withSite.findResources('Custom::CDKBucketDeployment')).map((r) => r.Properties);
+  assert.equal(uploads.length, 2);
+  const assets = uploads.find((u) => u.Include?.includes('assets/*'));
+  const pages = uploads.find((u) => u.Exclude?.includes('assets/*') && !u.Include);
+  assert.ok(assets && pages, 'expected one upload for assets/ and one for the rest');
+  assert.deepEqual(assets.Exclude, ['*']);
+  assert.equal(assets.Prune, false);
+  assert.deepEqual(assets.SystemMetadata, { 'cache-control': 'public, max-age=31536000, immutable' });
+  assert.equal(pages.Prune, true);
+  assert.deepEqual(pages.SystemMetadata, { 'cache-control': 'no-cache' });
+  assert.ok(pages.DistributionId, 'pages upload should clear the CloudFront cache');
+  assert.deepEqual(pages.DistributionPaths, ['/*']);
+});
+
+test('the site uses the cheapest edge locations and security headers', () => {
+  template.hasResourceProperties('AWS::CloudFront::Distribution', {
+    DistributionConfig: Match.objectLike({
+      PriceClass: 'PriceClass_100',
+      DefaultCacheBehavior: Match.objectLike({ ResponseHeadersPolicyId: Match.anyValue() }),
+    }),
+  });
+});
+
+test('a hostname needs a us-east-1 certificate, and the other way round', () => {
+  const cert = (region: string) => ['arn', 'aws', 'acm', region, '123456789012', 'certificate/abc'].join(':');
+  assert.throws(() => checkHostnameSettings({ appHostname: 'coffee.example.com' }), /certificateArn is not/);
+  assert.throws(() => checkHostnameSettings({ certificateArn: cert('us-east-1') }), /appHostname is not/);
+  assert.throws(
+    () => checkHostnameSettings({ appHostname: 'coffee.example.com', certificateArn: cert('us-west-2') }),
+    /us-east-1/,
+  );
+  assert.doesNotThrow(() => checkHostnameSettings({ appHostname: 'coffee.example.com', certificateArn: cert('us-east-1') }));
+  assert.doesNotThrow(() => checkHostnameSettings({}));
+});
+
+test('with a hostname and certificate, CloudFront answers for that name', () => {
+  const named = Template.fromStack(
+    new CoffeeBarStack(new App(), 'Named', {
+      env: { region: 'us-east-1' },
+      parameterPrefix: '/coffee-bar',
+      appHostname: 'coffee.example.com',
+      certificateArn: ['arn', 'aws', 'acm', 'us-east-1', '123456789012', 'certificate/abc'].join(':'),
+    }),
+  );
+  named.hasResourceProperties('AWS::CloudFront::Distribution', {
+    DistributionConfig: Match.objectLike({
+      Aliases: ['coffee.example.com'],
+      ViewerCertificate: Match.objectLike({ SslSupportMethod: 'sni-only' }),
+    }),
   });
 });

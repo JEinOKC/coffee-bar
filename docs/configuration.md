@@ -13,7 +13,7 @@ This repository is public. Nothing specific to the owner goes in a tracked file:
 | Ready email's from address (optional; an SES-verified address) | the API Lambda's `READY_EMAIL_FROM` | `config/app.local.json` (`readyEmailFrom`), read by `infra/bin/app.ts` at synth time. Leave it out to switch the email off. |
 | AWS account | your AWS profile (`CDK_DEFAULT_ACCOUNT`) | never written down |
 
-Copy [config/app.example.json](../config/app.example.json) to `config/app.local.json` and fill it in. `infra/cdk.context.json` and `infra/cdk.out/` are git-ignored because CDK writes account IDs there.
+Copy [config/app.example.json](../config/app.example.json) to `config/app.local.json` and fill it in. `npm run params -- --apply` copies the three Parameter Store values from it, and `npm run deploy` refuses to run while any value is still an example. The full order is in [deploy.md](deploy.md). `infra/cdk.context.json` and `infra/cdk.out/` are git-ignored because CDK writes account IDs there.
 
 ## The commit guard
 

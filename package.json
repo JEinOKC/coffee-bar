@@ -14,10 +14,14 @@
     "prepare": "git config core.hooksPath .githooks",
     "guard": "node scripts/check-private.mjs --all",
     "test:guard": "node --test scripts/check-private.test.mjs",
+    "test:scripts": "node --test scripts/deploy/lib.test.mjs",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test:guard && npm test --workspaces --if-present",
+    "test": "npm run test:guard && npm run test:scripts && npm test --workspaces --if-present",
     "synth": "npm run synth -w infra",
-    "deploy": "npm run deploy -w infra"
+    "cert": "node scripts/deploy/request-certificate.mjs",
+    "params": "node scripts/deploy/load-parameters.mjs",
+    "cdk": "npm run cdk -w infra --",
+    "deploy": "node scripts/deploy/deploy.mjs"
   }
 }

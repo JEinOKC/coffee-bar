@@ -19,6 +19,14 @@ interface LocalConfig {
 const localFile = join(import.meta.dirname, '..', '..', 'config', 'app.local.json');
 const local: LocalConfig = existsSync(localFile) ? JSON.parse(readFileSync(localFile, 'utf8')) : {};
 
+// The built screens. `npm run deploy` builds them first; a bare `cdk synth`
+// without a build leaves the site upload out and says so.
+const webDist = join(import.meta.dirname, '..', '..', 'web', 'dist');
+const webDistPath = existsSync(join(webDist, 'index.html')) ? webDist : undefined;
+if (!webDistPath) {
+  console.warn('web/dist has no build, so this synth leaves out the site upload. Run `npm run build -w web` first to include it.');
+}
+
 const app = new App();
 new CoffeeBarStack(app, 'CoffeeBar', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: local.region ?? 'us-east-1' },
@@ -26,4 +34,5 @@ new CoffeeBarStack(app, 'CoffeeBar', {
   appHostname: local.appHostname,
   certificateArn: local.certificateArn,
   readyEmailFrom: local.readyEmailFrom,
+  webDistPath,
 });

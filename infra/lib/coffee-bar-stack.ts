@@ -5,10 +5,11 @@
 // Cloudflare (DNS proxy + Access) sits in front of CloudFront and is set up
 // outside this stack. See docs/decisions/0001-serverless-aws.md.
 import { join } from 'node:path';
-import { Duration, RemovalPolicy, Stack, StackProps, CfnOutput } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack, StackProps, CfnOutput, Token } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
@@ -29,6 +30,29 @@ export interface CoffeeBarStackProps extends StackProps {
    * out and the email is switched off (the app hides the option).
    */
   readyEmailFrom?: string;
+  /**
+   * The built screens (web/dist). When given, the deploy copies them to the
+   * site bucket and clears CloudFront's cache. Leave it out to synthesize
+   * without building the screens; the site bucket is then left as it is.
+   */
+  webDistPath?: string;
+}
+
+/** Throws when the hostname and certificate settings can't work together. */
+export function checkHostnameSettings(props: Pick<CoffeeBarStackProps, 'appHostname' | 'certificateArn'>): void {
+  const { appHostname, certificateArn } = props;
+  if (appHostname && !certificateArn) {
+    throw new Error(
+      'appHostname is set but certificateArn is not. CloudFront needs an ACM certificate for the hostname; ' +
+        'run `npm run cert -- request` (see docs/deploy.md) and put its ARN in config/app.local.json.',
+    );
+  }
+  if (certificateArn && !appHostname) {
+    throw new Error('certificateArn is set but appHostname is not. Set both, or neither.');
+  }
+  if (certificateArn && !Token.isUnresolved(certificateArn) && certificateArn.split(':')[3] !== 'us-east-1') {
+    throw new Error('CloudFront only accepts ACM certificates from us-east-1. Request the certificate there.');
+  }
 }
 
 const apiSrc = join(import.meta.dirname, '..', '..', 'api', 'src');
@@ -36,6 +60,7 @@ const apiSrc = join(import.meta.dirname, '..', '..', 'api', 'src');
 export class CoffeeBarStack extends Stack {
   constructor(scope: Construct, id: string, props: CoffeeBarStackProps) {
     super(scope, id, props);
+    checkHostnameSettings(props);
     const p = props.parameterPrefix;
 
     // Values resolved by CloudFormation at deploy time; never written to the repo.
@@ -139,9 +164,12 @@ export class CoffeeBarStack extends Stack {
       certificate: props.certificateArn
         ? acm.Certificate.fromCertificateArn(this, 'Cert', props.certificateArn)
         : undefined,
+      // North America and Europe edges only: the cheapest class, and fine for one household.
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
       },
       additionalBehaviors: {
         '/api/*': {
@@ -158,7 +186,40 @@ export class CoffeeBarStack extends Stack {
       },
     });
 
-    new CfnOutput(this, 'DistributionDomain', { value: distribution.distributionDomainName });
+    if (props.webDistPath) {
+      // Hashed files under assets/ never change, so browsers may keep them a year.
+      // index.html (and the rest) must be checked every time so a new deploy shows up.
+      // Two copies so each gets its own Cache-Control. Old hashed files are kept,
+      // so a phone still holding the previous index.html keeps working; the
+      // second copy's pruning skips assets/ because it excludes it.
+      const site = s3deploy.Source.asset(props.webDistPath);
+      const assets = new s3deploy.BucketDeployment(this, 'SiteAssets', {
+        sources: [site],
+        destinationBucket: siteBucket,
+        include: ['assets/*'],
+        exclude: ['*'],
+        cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
+        prune: false,
+        memoryLimit: 256,
+      });
+      const pages = new s3deploy.BucketDeployment(this, 'SitePages', {
+        sources: [site],
+        destinationBucket: siteBucket,
+        exclude: ['assets/*'],
+        cacheControl: [s3deploy.CacheControl.fromString('no-cache')],
+        prune: true,
+        distribution,
+        distributionPaths: ['/*'],
+        memoryLimit: 256,
+      });
+      pages.node.addDependency(assets);
+    }
+
+    new CfnOutput(this, 'DistributionDomain', {
+      value: distribution.distributionDomainName,
+      description: 'Point the app hostname here with a proxied CNAME in Cloudflare.',
+    });
+    new CfnOutput(this, 'DistributionId', { value: distribution.distributionId });
     new CfnOutput(this, 'SiteBucketName', { value: siteBucket.bucketName });
     new CfnOutput(this, 'TableName', { value: table.tableName });
   }

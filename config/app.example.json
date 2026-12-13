@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to config/app.local.json (git-ignored) for local work. Deployed values live in Parameter Store under parameterPrefix.",
+  "_comment": "Copy to config/app.local.json (git-ignored). npm run params copies the Access values and firstBaristaEmail to Parameter Store under parameterPrefix. Remove readyEmailFrom to leave the ready email off. See docs/deploy.md.",
   "region": "us-east-1",
   "parameterPrefix": "/coffee-bar",
   "appHostname": "coffee.example.com",
