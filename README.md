@@ -2,13 +2,13 @@
 
 A home coffee bar on your own AWS account. Guests order from a menu of drinks the house can make right now; baristas claim orders and make them from step-by-step recipes; everyone sees when a drink is ready.
 
-**Status:** early. Design docs, table layout, infrastructure outline and the commit guard are in place. All 27 API routes are built and tested: the order flow (menu, place, queue, claim, steps, ready with an optional email, picked up, cancel, order again), designing drinks with step-by-step recipes and photos, the shelf with rough stock levels and a shopping list, and the People list with barista and guest roles. The screens are not built yet, and nothing is deployed.
+**Status:** early. Design docs, table layout, infrastructure outline and the commit guard are in place. All 27 API routes are built and tested: the order flow (menu, place, queue, claim, steps, ready with an optional email, picked up, cancel, order again), designing drinks with step-by-step recipes and photos, the shelf with rough stock levels and a shopping list, and the People list with barista and guest roles. The phone screens are built and tested against the API: the guest menu and order status, the barista queue and step-by-step make view, and the drinks, shelf and People screens. Nothing is deployed.
 
 ## Layout
 
 | Folder | What is in it |
 | --- | --- |
-| `web/` | Phone-first front end, a static Next.js export served from S3 and CloudFront (placeholder) |
+| `web/` | Phone-first front end (Vite, React), static files served from S3 and CloudFront. See [web/README.md](web/README.md) |
 | `api/` | Lambda code: Cloudflare Access token check, route list with roles, router stub, table keys |
 | `infra/` | AWS CDK v2 (TypeScript): DynamoDB table, S3 buckets, CloudFront, HTTP API, Lambdas |
 | `config/` | `app.example.json` with placeholders; your real `app.local.json` is git-ignored |
@@ -42,4 +42,4 @@ This repository is meant to be public. A pre-commit hook and a CI job block comm
 
 ## Credits
 
-Screens adapted from Personal Coffeshop and data model ideas from Bar Assistant, both MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Screen ideas from Personal Coffeshop and data model ideas from Bar Assistant, both MIT. No code from either is copied. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
