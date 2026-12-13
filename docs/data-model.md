@@ -14,7 +14,7 @@ Household volume is tiny (tens of drinks, a few dozen shelf items, about 20 orde
 | Drink step | `DRINK#<drinkId>` | `STEP#<nnn>` | | | `action` (text), optional `itemId`, `amount`, `units`, `toolId`, `timerSeconds`, `temperature` |
 | Drink choice group | `DRINK#<drinkId>` | `CHOICE#<group>` | | | `group` (milk, syrup, size), `options` (list of `{ label, itemId? }`), `default` |
 | Shelf item | `SHELF` | `ITEM#<itemId>` | | | `name`, `kind` (`supply` or `machine`), `group` (Coffee, Milk, Syrup, Equipment...), `level` (`just_refilled`, `plenty`, `low`, `out`) for supplies, `state` (`working`, `out`) for machines, `updatedAt`, `updatedBy` |
-| Order | `ORDER#<orderId>` | `META` | `QUEUE` / `<createdAt>#<orderId>` while open | `ORDERS#<email>` / `<createdAt>` | `placedBy` (email), `forName`, `note`, `items` (list of `{ drinkId, drinkName, choices }`), `status`, `claimedBy`, `claimedByName`, `currentStep`, `createdAt`, `claimedAt`, `readyAt`, `pickedUpAt`, `version` |
+| Order | `ORDER#<orderId>` | `META` | `QUEUE` / `<createdAt>#<orderId>` while open | `ORDERS#<email>` / `<createdAt>` | `placedBy` (email), `placedByName`, `forName`, `note`, `items` (list of `{ drinkId, drinkName, choices, stepCount }`), `status`, `claimedBy`, `claimedByName`, `currentStep` (`{ item, step }`), `createdAt`, `claimedAt`, `readyAt`, `pickedUpAt`, `cancelledAt`, `version` |
 
 `<nnn>` is a zero-padded position (001, 002...) so steps and ingredients sort in order. IDs are ULIDs, so they sort by time. Emails are stored lower-case.
 
@@ -35,7 +35,7 @@ Household volume is tiny (tens of drinks, a few dozen shelf items, about 20 orde
 | Place an order (R9) | PutItem with `status = ordered` and the QUEUE and ORDERS keys |
 | Order queue (R10) | Query GSI1 `QUEUE`, oldest first. Polled every 2 s; the API returns an ETag (hash of the open orders' `version`s) and answers 304 when nothing changed |
 | Claim (R11) | UpdateItem with condition `status = ordered AND attribute_not_exists(claimedBy)`; a failed condition means someone else won |
-| Ready, picked up (R13) | UpdateItem with condition `claimedBy = <caller>`; picked up (or cancelled) removes `GSI1PK`/`GSI1SK`, so the order leaves the queue index |
+| Step, ready, picked up (R12, R13) | UpdateItem with condition `claimedBy = <caller>` and the expected status; picked up (or cancelled) removes `GSI1PK`/`GSI1SK`, so the order leaves the queue index |
 | My orders and status (R14) | Query GSI2 `ORDERS#<email>`, newest first; one order by GetItem |
 | The usual (R15) | Query GSI2 `ORDERS#<email>`, newest first, first picked-up order |
 

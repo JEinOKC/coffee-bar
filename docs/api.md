@@ -25,20 +25,25 @@ Every call goes to `/api/*` on the app's own hostname. Cloudflare Access adds th
 | POST | `/api/orders/{orderId}/reorder` | Guest | R15 | Order the same again (later release) |
 | GET | `/api/queue` | Barista | R10 | Open orders, oldest first; polled every 2 s with ETag |
 | POST | `/api/orders/{orderId}/claim` | Barista | R11 | Claim an order; only the first claim wins |
+| POST | `/api/orders/{orderId}/step` | The barista who claimed it | R12 | Record which step of which drink the barista is on |
 | POST | `/api/orders/{orderId}/ready` | The barista who claimed it | R13 | Mark ready; sends the optional ready email |
 | POST | `/api/orders/{orderId}/picked-up` | The barista who claimed it | R13 | Mark picked up; leaves the queue |
 | GET | `/api/people` | Barista |  | The People list |
 | PUT | `/api/people/{email}` | Barista |  | Add a person or change their name and roles |
 | DELETE | `/api/people/{email}` | Barista |  | Remove a person (never the last barista) |
 
-26 routes.
+27 routes.
 
 ## Rules the handlers enforce
 
 - **Claim:** succeeds only for the first barista while the order is `ordered`; the loser gets 409 with who claimed it.
-- **Ready and picked up:** only the barista who claimed the order; order moves `claimed` to `ready` to `picked_up`.
+- **Steps, ready and picked up:** only the barista who claimed the order (another barista gets 403 naming who has it); the order moves `claimed` to `ready` to `picked_up`. While it is `claimed`, `POST .../step` with `{ item, step }` records progress; `step` equal to the drink's step count means that drink is done.
+- **Seeing an order:** the person who placed it and any barista. Anyone else gets 404, the same as for an order that doesn't exist. A barista also gets each drink's ingredients and steps for the make view (R12). Responses never include email addresses.
+- **Wrong state:** an action that doesn't fit the order's status answers 409 with the status, or with who claimed it.
 - **Cancel:** the person who placed it, or any barista, while nobody has claimed it.
-- **Orders:** every drink in a new order must be makeable now and every choice in stock, or the API answers 409 naming what is out.
+- **Orders:** every drink in a new order must be makeable now and every choice in stock, or the API answers 409 naming what is out. A choice left unpicked gets the drink's default when that is in stock, or the first in-stock option. Up to 10 drinks; `forName` (default: the caller's name) up to 60 characters, `note` up to 280.
+- **Roles:** a caller not in the People list gets 403 on every route; a route that needs a role the caller doesn't hold gets 403. While the People list is empty, the `first-barista` email is let in as barista and guest.
+- **Not built yet:** routes without a handler answer 501.
 - **People:** the last barista cannot be removed or lose the barista role.
 - **Polling:** `GET /api/queue` and `GET /api/orders/{orderId}` return an `ETag`; send `If-None-Match` and get 304 when nothing changed.
 - **Photos:** `POST /api/photos` returns a presigned S3 PUT URL valid for 5 minutes, for one image up to 5 MB.

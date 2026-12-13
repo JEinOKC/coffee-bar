@@ -43,6 +43,7 @@ export const routes: Route[] = [
 
   { method: 'GET', path: '/api/queue', access: 'barista', requirement: 'R10', summary: 'Open orders, oldest first; polled every 2 s with ETag' },
   { method: 'POST', path: '/api/orders/{orderId}/claim', access: 'barista', requirement: 'R11', summary: 'Claim an order; only the first claim wins' },
+  { method: 'POST', path: '/api/orders/{orderId}/step', access: 'claiming-barista', requirement: 'R12', summary: 'Record which step of which drink the barista is on' },
   { method: 'POST', path: '/api/orders/{orderId}/ready', access: 'claiming-barista', requirement: 'R13', summary: 'Mark ready; sends the optional ready email' },
   { method: 'POST', path: '/api/orders/{orderId}/picked-up', access: 'claiming-barista', requirement: 'R13', summary: 'Mark picked up; leaves the queue' },
 
