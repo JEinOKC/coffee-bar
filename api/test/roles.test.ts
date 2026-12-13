@@ -55,5 +55,11 @@ test('/api/me shows each person their own roles', async () => {
     email: 'both@example.com',
     name: 'Both Roles',
     roles: ['barista', 'guest'],
+    features: { readyEmail: true, photos: true },
   });
+});
+
+test('/api/me says when the ready email and photo uploads are switched off', async () => {
+  const { call } = app({ mailer: null, photos: null });
+  assert.deepEqual((await call('GET', '/api/me', 'guest')).json.features, { readyEmail: false, photos: false });
 });

@@ -1,6 +1,6 @@
 // An in-memory Store with the same guard rules as DynamoStore, so the handlers
 // can be tested without AWS.
-import type { OrderChange, Store } from '../src/store.js';
+import type { OrderChange, ShelfChange, Store } from '../src/store.js';
 import type { Drink, DrinkMeta, Order, Person, ShelfItem } from '../src/types.js';
 
 const copy = <T>(v: T): T => structuredClone(v);
@@ -31,6 +31,16 @@ export class MemoryStore implements Store {
   async hasPeople() {
     return this.people.size > 0;
   }
+  async listPeople() {
+    return [...this.people.values()].map(copy);
+  }
+  async putPerson(p: Person) {
+    this.people.set(p.email.toLowerCase(), copy({ ...p, email: p.email.toLowerCase() }));
+  }
+  async deletePerson(email: string) {
+    return this.people.delete(email.toLowerCase());
+  }
+
   async listDrinks(): Promise<DrinkMeta[]> {
     return [...this.drinks.values()].map(({ ingredients, steps, choices, ...meta }) => copy(meta));
   }
@@ -38,8 +48,30 @@ export class MemoryStore implements Store {
     const d = this.drinks.get(drinkId);
     return d && copy(d);
   }
+  async saveDrink(d: Drink, mode: 'create' | 'replace') {
+    if (this.drinks.has(d.drinkId) !== (mode === 'replace')) return false;
+    this.drinks.set(d.drinkId, copy(d));
+    return true;
+  }
+  async deleteDrink(drinkId: string) {
+    return this.drinks.delete(drinkId);
+  }
   async listShelf() {
     return [...this.shelf.values()].map(copy);
+  }
+  async createShelfItem(item: ShelfItem) {
+    if (this.shelf.has(item.itemId)) return false;
+    this.shelf.set(item.itemId, copy(item));
+    return true;
+  }
+  async updateShelfItem(itemId: string, change: ShelfChange) {
+    const item = this.shelf.get(itemId);
+    if (!item) return undefined;
+    Object.assign(item, copy(change));
+    return copy(item);
+  }
+  async deleteShelfItem(itemId: string) {
+    return this.shelf.delete(itemId);
   }
 
   async createOrder(order: Order) {

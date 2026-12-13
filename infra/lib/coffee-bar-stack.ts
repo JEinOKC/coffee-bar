@@ -17,12 +17,18 @@ import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaAuthorizer, HttpLambdaResponseType } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 
 export interface CoffeeBarStackProps extends StackProps {
   parameterPrefix: string;
   appHostname?: string;
   certificateArn?: string;
+  /**
+   * The SES-verified address the "drink is ready" email comes from. Leave it
+   * out and the email is switched off (the app hides the option).
+   */
+  readyEmailFrom?: string;
 }
 
 const apiSrc = join(import.meta.dirname, '..', '..', 'api', 'src');
@@ -89,10 +95,25 @@ export class CoffeeBarStack extends Stack {
         TABLE_NAME: table.tableName,
         PHOTO_BUCKET: photoBucket.bucketName,
         FIRST_BARISTA_EMAIL: firstBarista,
+        ...(props.readyEmailFrom ? { READY_EMAIL_FROM: props.readyEmailFrom } : {}),
       },
     });
     table.grantReadWriteData(apiFn);
     photoBucket.grantPut(apiFn);
+
+    if (props.readyEmailFrom) {
+      // Send only as the ready-email address, through its SES identity (the address or its domain).
+      const domain = props.readyEmailFrom.split('@')[1];
+      apiFn.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['ses:SendEmail'],
+          resources: [props.readyEmailFrom, domain].map((id) =>
+            this.formatArn({ service: 'ses', resource: 'identity', resourceName: id }),
+          ),
+          conditions: { StringEquals: { 'ses:FromAddress': props.readyEmailFrom } },
+        }),
+      );
+    }
 
     const authorizer = new HttpLambdaAuthorizer('AccessAuthorizer', authorizerFn, {
       responseTypes: [HttpLambdaResponseType.SIMPLE],

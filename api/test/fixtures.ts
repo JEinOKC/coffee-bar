@@ -1,5 +1,7 @@
 // A small household for the handler tests. Every name and address is a placeholder.
 import { createHandler, type Event } from '../src/app.js';
+import type { Email, Mailer } from '../src/mailer.js';
+import type { PhotoSigner, UploadRequest } from '../src/photos.js';
 import type { Drink, Person, ShelfItem } from '../src/types.js';
 import { MemoryStore } from './memoryStore.js';
 
@@ -59,8 +61,29 @@ export interface Call {
   json: any;
 }
 
-export function app(opts: { firstBarista?: string; empty?: boolean } = {}) {
+/** Records the emails it is asked to send; sends nothing. */
+export class FakeMailer implements Mailer {
+  sent: Email[] = [];
+  fail = false;
+  async send(email: Email) {
+    if (this.fail) throw Object.assign(new Error('mail is down'), { name: 'MessageRejected' });
+    this.sent.push(email);
+  }
+}
+
+/** Returns a made-up URL and records what it was asked to sign; no AWS. */
+export class FakePhotoSigner implements PhotoSigner {
+  signed: UploadRequest[] = [];
+  async uploadUrl(req: UploadRequest) {
+    this.signed.push(req);
+    return `https://photos.example.com/${req.key}?signed=1`;
+  }
+}
+
+export function app(opts: { firstBarista?: string; empty?: boolean; mailer?: Mailer | null; photos?: PhotoSigner | null } = {}) {
   const store = new MemoryStore();
+  const mailer = opts.mailer === null ? undefined : (opts.mailer ?? new FakeMailer());
+  const photos = opts.photos === null ? undefined : (opts.photos ?? new FakePhotoSigner());
   if (!opts.empty) {
     Object.values(people).forEach((p) => store.addPerson(p));
     store.addShelf(...shelf()).addDrink(latte()).addDrink(drip());
@@ -71,7 +94,9 @@ export function app(opts: { firstBarista?: string; empty?: boolean } = {}) {
     store,
     firstBarista: opts.firstBarista,
     now: () => new Date((tick += 1000)),
-    newId: () => `order-${String(++ids).padStart(3, '0')}`,
+    newId: () => `id-${String(++ids).padStart(3, '0')}`,
+    mailer,
+    photos,
   });
 
   async function call(
@@ -99,5 +124,5 @@ export function app(opts: { firstBarista?: string; empty?: boolean } = {}) {
     return res.json.orderId as string;
   }
 
-  return { store, call, order };
+  return { store, call, order, mailer: mailer as FakeMailer | undefined, photos: photos as FakePhotoSigner | undefined };
 }

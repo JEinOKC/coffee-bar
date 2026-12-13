@@ -17,12 +17,12 @@ Every call goes to `/api/*` on the app's own hostname. Cloudflare Access adds th
 | POST | `/api/shelf` | Barista | R4 | Add a supply or machine |
 | PATCH | `/api/shelf/{itemId}` | Barista | R4 | Set a level or machine state, or rename |
 | DELETE | `/api/shelf/{itemId}` | Barista |  | Remove a shelf item no drink uses |
-| GET | `/api/shopping-list` | Barista | R6 | What to buy to unlock more drinks (later release) |
+| GET | `/api/shopping-list` | Barista | R6 | What to buy or fix to unlock more drinks |
 | POST | `/api/orders` | Guest | R9 | Place an order: drinks, choices, note, and who it is for |
 | GET | `/api/orders/mine` | Guest | R14, R15 | My recent orders and their status |
 | GET | `/api/orders/{orderId}` | Who placed it, or a barista | R14 | One order and its status |
 | POST | `/api/orders/{orderId}/cancel` | Who placed it, or a barista |  | Cancel an order nobody has claimed yet |
-| POST | `/api/orders/{orderId}/reorder` | Guest | R15 | Order the same again (later release) |
+| POST | `/api/orders/{orderId}/reorder` | Guest | R15 | Order the same again |
 | GET | `/api/queue` | Barista | R10 | Open orders, oldest first; polled every 2 s with ETag |
 | POST | `/api/orders/{orderId}/claim` | Barista | R11 | Claim an order; only the first claim wins |
 | POST | `/api/orders/{orderId}/step` | The barista who claimed it | R12 | Record which step of which drink the barista is on |
@@ -43,7 +43,15 @@ Every call goes to `/api/*` on the app's own hostname. Cloudflare Access adds th
 - **Cancel:** the person who placed it, or any barista, while nobody has claimed it.
 - **Orders:** every drink in a new order must be makeable now and every choice in stock, or the API answers 409 naming what is out. A choice left unpicked gets the drink's default when that is in stock, or the first in-stock option. Up to 10 drinks; `forName` (default: the caller's name) up to 60 characters, `note` up to 280.
 - **Roles:** a caller not in the People list gets 403 on every route; a route that needs a role the caller doesn't hold gets 403. While the People list is empty, the `first-barista` email is let in as barista and guest.
-- **Not built yet:** routes without a handler answer 501.
-- **People:** the last barista cannot be removed or lose the barista role.
+- **Ready email:** an order can ask for it with `emailWhenReady: true`; it goes to the person who placed it when the order is marked ready, once. The answer to `ready` says `readyEmail: sent` or `failed`; the order is ready either way. When the install has no sending address, `/api/me` shows `features.readyEmail: false` and asking for the email is a 400.
+- **Reorder:** only the person who placed the order (anyone else gets 404). The new order has the same drinks, choices, name and note, and is checked against the shelf like any new order. `emailWhenReady` can be sent to change that choice.
+- **Drinks:** a drink needs a name (unique, up to 60 characters), a category and at least one step (up to 30 steps, 30 ingredients, 5 choice groups of up to 10 options). Every ingredient, tool, step item and choice item must be on the shelf; a 400 names all that aren't (`unknownItems`). `needs` is worked out on save: the tools, each step's tool, and every ingredient that isn't optional and isn't a choice option (choices are checked per option, R8).
+- **Copy:** the copy gets a new id and the name "<name> copy" (then "copy 2" and so on), or the `name` sent.
+- **Deleting a drink:** refused with 409 while an order that still needs making (ordered or claimed) has it. Past orders keep the drink's name.
+- **Shelf:** a supply has a `level` (`just_refilled`, `plenty`, `low`, `out`; new ones default to `plenty`) and a machine a `state` (`working`, `out`; new ones default to `working`, group `Equipment`). Each item comes back with `flag` (`low` or `out`), `usedBy` (drinks that need it) and `hides` (drinks off the menu because it is out). `GET /api/shelf` lists `restock` (out first, then low), `machines` and `supplies`. Names are unique. A shelf item can be removed only when no drink uses it (409 names the drinks).
+- **Shopping list:** each out or low item, out first, with the drinks it alone would bring back (`unlocks`), the drinks it blocks along with something else (`alsoBlocks`), and for a low item the drinks that would leave the menu if it ran out (`keepsOnMenu`).
+- **People:** emails are stored lower-case; roles are `barista` and `guest`, at least one, and one person can hold both. The list always keeps a barista: removing the last one, or taking the role from them, is a 409. While the list is empty, the first barista's first change puts them on it first, so adding someone else doesn't lock them out. The People list is the one answer that includes email addresses, and only baristas see it.
+- **Not built:** a route without a handler would answer 501; every route has one now.
 - **Polling:** `GET /api/queue` and `GET /api/orders/{orderId}` return an `ETag`; send `If-None-Match` and get 304 when nothing changed.
-- **Photos:** `POST /api/photos` returns a presigned S3 PUT URL valid for 5 minutes, for one image up to 5 MB.
+- **Photos:** `POST /api/photos` with `{ contentType, size }` (JPEG, PNG or WebP, up to 5 MB) returns a presigned S3 PUT URL valid for 5 minutes, signed for that type and exact size, and the `photoKey` to save on the drink. Without a photo bucket set up it answers 503 and `/api/me` shows `features.photos: false`.
+- **Removing:** `DELETE` routes answer 204 with no body.

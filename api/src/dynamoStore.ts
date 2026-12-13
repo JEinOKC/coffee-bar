@@ -1,15 +1,17 @@
 // The Store on the single DynamoDB table (docs/data-model.md).
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
+  DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
   UpdateCommand,
   type QueryCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { keys } from './keys.js';
-import type { OrderChange, Store } from './store.js';
+import type { OrderChange, ShelfChange, Store } from './store.js';
 import type { ChoiceGroup, Drink, DrinkMeta, Ingredient, Order, Person, ShelfItem, Step } from './types.js';
 
 /** The one call this store makes on the client, so tests can pass a stand-in. */
@@ -26,7 +28,10 @@ function strip<T>(item: Record<string, unknown>): T {
 }
 
 function isConditionFailure(err: unknown): boolean {
-  return (err as { name?: string })?.name === 'ConditionalCheckFailedException';
+  const e = err as { name?: string; CancellationReasons?: { Code?: string }[] };
+  if (e?.name === 'ConditionalCheckFailedException') return true;
+  // A transaction reports a failed condition as a cancellation with that reason.
+  return e?.name === 'TransactionCanceledException' && !!e.CancellationReasons?.some((r) => r.Code === 'ConditionalCheckFailed');
 }
 
 export class DynamoStore implements Store {
@@ -65,6 +70,49 @@ export class DynamoStore implements Store {
     return items.length > 0;
   }
 
+  async listPeople(): Promise<Person[]> {
+    const items = await this.query({
+      IndexName: 'GSI1',
+      KeyConditionExpression: 'GSI1PK = :p',
+      ExpressionAttributeValues: { ':p': 'PEOPLE' },
+    });
+    return items.map((i) => {
+      const p = strip<Person & { roles: Iterable<string> }>(i);
+      return { email: p.email, name: p.name, roles: [...(p.roles ?? [])] as Person['roles'] };
+    });
+  }
+
+  async putPerson(person: Person): Promise<void> {
+    const email = person.email.toLowerCase();
+    await this.db.send(
+      new PutCommand({
+        TableName: this.table,
+        Item: {
+          ...keys.person(email),
+          ...keys.peopleIndex(person.name),
+          email,
+          name: person.name,
+          roles: new Set(person.roles),
+          updatedAt: new Date().toISOString(),
+        },
+      }),
+    );
+  }
+
+  async deletePerson(email: string): Promise<boolean> {
+    return this.deleteIfThere(keys.person(email));
+  }
+
+  private async deleteIfThere(key: { PK: string; SK: string }): Promise<boolean> {
+    try {
+      await this.db.send(new DeleteCommand({ TableName: this.table, Key: key, ConditionExpression: 'attribute_exists(PK)' }));
+      return true;
+    } catch (err) {
+      if (isConditionFailure(err)) return false;
+      throw err;
+    }
+  }
+
   async listDrinks(): Promise<DrinkMeta[]> {
     const items = await this.query({
       IndexName: 'GSI1',
@@ -91,9 +139,125 @@ export class DynamoStore implements Store {
     };
   }
 
+  /** The SKs stored under a drink, for replacing or deleting it. */
+  private async drinkRowKeys(drinkId: string): Promise<string[]> {
+    const items = await this.query({
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': keys.drink(drinkId).PK },
+      ProjectionExpression: 'SK',
+    });
+    return items.map((i) => String(i.SK));
+  }
+
+  async saveDrink(drink: Drink, mode: 'create' | 'replace'): Promise<boolean> {
+    const { ingredients, steps, choices, ...meta } = drink;
+    const pk = keys.drink(drink.drinkId).PK;
+    const rows: Record<string, unknown>[] = [
+      ...ingredients.map((i, n) => ({ ...keys.drinkIngredient(drink.drinkId, n + 1), ...i })),
+      ...steps.map((s, n) => ({ ...keys.drinkStep(drink.drinkId, n + 1), ...s })),
+      ...choices.map((c) => ({ ...keys.drinkChoice(drink.drinkId, c.group), ...c })),
+    ];
+    const keep = new Set(rows.map((r) => String(r.SK)));
+    const stale = mode === 'replace' ? (await this.drinkRowKeys(drink.drinkId)).filter((sk) => sk !== 'META' && !keep.has(sk)) : [];
+
+    try {
+      await this.db.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Put: {
+                TableName: this.table,
+                Item: { ...keys.drink(drink.drinkId), ...keys.drinksIndex(meta.category, meta.name), ...meta, updatedAt: new Date().toISOString() },
+                ConditionExpression: mode === 'create' ? 'attribute_not_exists(PK)' : 'attribute_exists(PK)',
+              },
+            },
+            ...rows.map((Item) => ({ Put: { TableName: this.table, Item } })),
+            ...stale.map((SK) => ({ Delete: { TableName: this.table, Key: { PK: pk, SK } } })),
+          ],
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailure(err)) return false;
+      throw err;
+    }
+  }
+
+  async deleteDrink(drinkId: string): Promise<boolean> {
+    const sks = await this.drinkRowKeys(drinkId);
+    if (!sks.includes('META')) return false;
+    const pk = keys.drink(drinkId).PK;
+    try {
+      await this.db.send(
+        new TransactWriteCommand({
+          TransactItems: sks.map((SK) => ({
+            Delete: {
+              TableName: this.table,
+              Key: { PK: pk, SK },
+              ...(SK === 'META' ? { ConditionExpression: 'attribute_exists(PK)' } : {}),
+            },
+          })),
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailure(err)) return false;
+      throw err;
+    }
+  }
+
   async listShelf(): Promise<ShelfItem[]> {
     const items = await this.query({ KeyConditionExpression: 'PK = :s', ExpressionAttributeValues: { ':s': 'SHELF' } });
     return items.map((i) => ({ ...strip<ShelfItem>(i), itemId: String(i.SK).slice(5) }));
+  }
+
+  async createShelfItem(item: ShelfItem): Promise<boolean> {
+    try {
+      await this.db.send(
+        new PutCommand({
+          TableName: this.table,
+          Item: { ...keys.shelfItem(item.itemId), ...item },
+          ConditionExpression: 'attribute_not_exists(PK)',
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (isConditionFailure(err)) return false;
+      throw err;
+    }
+  }
+
+  async updateShelfItem(itemId: string, change: ShelfChange): Promise<ShelfItem | undefined> {
+    const names: Record<string, string> = {};
+    const values: Record<string, unknown> = {};
+    const sets = Object.entries(change)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v], n) => {
+        names[`#s${n}`] = k;
+        values[`:s${n}`] = v;
+        return `#s${n} = :s${n}`;
+      });
+    try {
+      const res = await this.db.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: keys.shelfItem(itemId),
+          UpdateExpression: `SET ${sets.join(', ')}`,
+          ConditionExpression: 'attribute_exists(PK)',
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ReturnValues: 'ALL_NEW',
+        }),
+      );
+      return { ...strip<ShelfItem>(res.Attributes), itemId };
+    } catch (err) {
+      if (isConditionFailure(err)) return undefined;
+      throw err;
+    }
+  }
+
+  async deleteShelfItem(itemId: string): Promise<boolean> {
+    return this.deleteIfThere(keys.shelfItem(itemId));
   }
 
   async createOrder(order: Order): Promise<void> {

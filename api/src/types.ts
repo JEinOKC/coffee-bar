@@ -17,7 +17,13 @@ export interface DrinkMeta {
   category: Category;
   glass?: string;
   photoKey?: string;
-  /** Every shelf item (ingredient or machine) the drink can't be made without. */
+  /** Machines and tools the barista picked for the drink (shelf item IDs). */
+  tools?: string[];
+  /**
+   * Every shelf item (ingredient or machine) the drink can't be made without.
+   * Worked out when the drink is saved (handlers/drinks.ts): its tools, each
+   * step's tool, and its non-optional ingredients that aren't a choice option.
+   */
   needs: string[];
 }
 
@@ -64,6 +70,9 @@ export interface ShelfItem {
   group?: string;
   level?: Level;
   state?: MachineState;
+  updatedAt?: string;
+  /** The display name of the barista who last changed it (never an email). */
+  updatedBy?: string;
 }
 
 export interface OrderItem {
@@ -82,6 +91,8 @@ export interface Order {
   forName: string;
   note?: string;
   items: OrderItem[];
+  /** Whether the person who placed it wants the "drink is ready" email. */
+  emailWhenReady?: boolean;
   status: OrderStatus;
   claimedBy?: string;
   claimedByName?: string;

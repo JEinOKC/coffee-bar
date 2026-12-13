@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findRoute } from '../src/app.js';
+import { findRoute, handlers } from '../src/app.js';
+import { routes } from '../src/routes.js';
 import { app } from './fixtures.js';
 
 test('a request with no signed-in email gets 401', async () => {
@@ -47,10 +48,15 @@ test('emails are matched case-insensitively', async () => {
   assert.equal(res.json.email, 'guest@example.com');
 });
 
-test('routes not built yet answer 501, never cached', async () => {
+test('every route in routes.ts has a handler, and every handler a route', () => {
+  const listed = routes.map((r) => `${r.method} ${r.path}`).sort();
+  assert.deepEqual(Object.keys(handlers).sort(), listed);
+  assert.equal(listed.length, 27);
+});
+
+test('answers are never cached', async () => {
   const res = await app().call('GET', '/api/shelf', 'barista');
-  assert.equal(res.statusCode, 501);
-  assert.equal(res.json.route, 'GET /api/shelf');
+  assert.equal(res.statusCode, 200);
   assert.equal(res.headers['cache-control'], 'no-store');
 });
 

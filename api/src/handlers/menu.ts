@@ -7,9 +7,15 @@ import type { Category } from '../types.js';
 
 export const CATEGORIES: Category[] = ['hot', 'iced', 'espresso', 'brewed', 'no coffee'];
 
-export async function me(req: Request) {
+/** Optional parts that are switched on for this install, so the screens can hide the rest. */
+export interface Features {
+  readyEmail: boolean;
+  photos: boolean;
+}
+
+export async function me(req: Request, features: Features) {
   const { email, name, roles } = req.caller;
-  return json(200, { email, name, roles });
+  return json(200, { email, name, roles, features });
 }
 
 export async function menu(_req: Request, store: Store) {
@@ -52,5 +58,5 @@ export async function drink(req: Request, store: Store) {
     choices: inStockChoices(d.choices, shelf),
   };
   if (!hasRole(req.caller, 'barista')) return json(200, base);
-  return json(200, { ...base, missing, needs: d.needs, ingredients: d.ingredients, steps: d.steps, allChoices: d.choices });
+  return json(200, { ...base, missing, tools: d.tools ?? [], needs: d.needs, ingredients: d.ingredients, steps: d.steps, allChoices: d.choices });
 }

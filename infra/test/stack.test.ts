@@ -77,3 +77,38 @@ test('the site has no custom hostname unless one is configured', () => {
     DistributionConfig: Match.objectLike({ Aliases: Match.absent() }),
   });
 });
+
+const apiFnEnv = (t: Template) => {
+  const fns = t.findResources('AWS::Lambda::Function', {
+    Properties: { Environment: { Variables: Match.objectLike({ TABLE_NAME: Match.anyValue() }) } },
+  });
+  assert.equal(Object.keys(fns).length, 1);
+  return Object.values(fns)[0].Properties.Environment.Variables as Record<string, unknown>;
+};
+
+test('the ready email is off unless an address is configured', () => {
+  assert.equal(apiFnEnv(template).READY_EMAIL_FROM, undefined);
+  const policies = JSON.stringify(template.findResources('AWS::IAM::Policy'));
+  assert.doesNotMatch(policies, /ses:SendEmail/);
+});
+
+test('with an address, the API may send email only from it', () => {
+  const withEmail = Template.fromStack(
+    new CoffeeBarStack(new App(), 'WithEmail', {
+      env: { region: 'us-east-1' },
+      parameterPrefix: '/coffee-bar',
+      readyEmailFrom: 'coffee@example.com',
+    }),
+  );
+  assert.equal(apiFnEnv(withEmail).READY_EMAIL_FROM, 'coffee@example.com');
+  withEmail.hasResourceProperties('AWS::IAM::Policy', {
+    PolicyDocument: {
+      Statement: Match.arrayWith([
+        Match.objectLike({
+          Action: 'ses:SendEmail',
+          Condition: { StringEquals: { 'ses:FromAddress': 'coffee@example.com' } },
+        }),
+      ]),
+    },
+  });
+});

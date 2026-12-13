@@ -13,6 +13,7 @@ interface LocalConfig {
   parameterPrefix?: string;
   appHostname?: string;
   certificateArn?: string;
+  readyEmailFrom?: string;
 }
 
 const localFile = join(import.meta.dirname, '..', '..', 'config', 'app.local.json');
@@ -24,4 +25,5 @@ new CoffeeBarStack(app, 'CoffeeBar', {
   parameterPrefix: local.parameterPrefix ?? '/coffee-bar',
   appHostname: local.appHostname,
   certificateArn: local.certificateArn,
+  readyEmailFrom: local.readyEmailFrom,
 });

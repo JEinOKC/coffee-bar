@@ -10,6 +10,7 @@ This repository is public. Nothing specific to the owner goes in a tracked file:
 | Access audience tag | SSM parameter `/coffee-bar/access/audience` | `config/app.local.json` |
 | First barista's email | SSM parameter `/coffee-bar/people/first-barista` | `config/app.local.json` |
 | App hostname and ACM certificate ARN | not needed by the app | `config/app.local.json`, read by `infra/bin/app.ts` at synth time |
+| Ready email's from address (optional; an SES-verified address) | the API Lambda's `READY_EMAIL_FROM` | `config/app.local.json` (`readyEmailFrom`), read by `infra/bin/app.ts` at synth time. Leave it out to switch the email off. |
 | AWS account | your AWS profile (`CDK_DEFAULT_ACCOUNT`) | never written down |
 
 Copy [config/app.example.json](../config/app.example.json) to `config/app.local.json` and fill it in. `infra/cdk.context.json` and `infra/cdk.out/` are git-ignored because CDK writes account IDs there.

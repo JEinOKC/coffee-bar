@@ -16,14 +16,38 @@ export interface OrderChange {
   leaveQueue?: boolean;
 }
 
+/** The parts of a shelf item a barista can change in place. */
+export type ShelfChange = Partial<Pick<ShelfItem, 'name' | 'group' | 'level' | 'state' | 'updatedAt' | 'updatedBy'>>;
+
 export interface Store {
   getPerson(email: string): Promise<Person | undefined>;
   /** Whether the People list has anyone in it at all. */
   hasPeople(): Promise<boolean>;
+  /** Everyone on the People list. */
+  listPeople(): Promise<Person[]>;
+  /** Adds a person or replaces their name and roles. */
+  putPerson(person: Person): Promise<void>;
+  /** Removes a person; false when they weren't on the list. */
+  deletePerson(email: string): Promise<boolean>;
 
   listDrinks(): Promise<DrinkMeta[]>;
   getDrink(drinkId: string): Promise<Drink | undefined>;
+  /**
+   * Saves a drink with its ingredients, steps and choices in one transaction.
+   * 'create' fails (false) if the id is taken; 'replace' fails if the drink is gone,
+   * and drops rows the new version no longer has.
+   */
+  saveDrink(drink: Drink, mode: 'create' | 'replace'): Promise<boolean>;
+  /** Deletes a drink and all its rows; false when it wasn't there. */
+  deleteDrink(drinkId: string): Promise<boolean>;
+
   listShelf(): Promise<ShelfItem[]>;
+  /** Adds a shelf item; false if the id is taken. */
+  createShelfItem(item: ShelfItem): Promise<boolean>;
+  /** Changes a shelf item and returns it, or undefined if it is gone. */
+  updateShelfItem(itemId: string, change: ShelfChange): Promise<ShelfItem | undefined>;
+  /** Removes a shelf item; false when it wasn't there. */
+  deleteShelfItem(itemId: string): Promise<boolean>;
 
   /** Saves a new order; fails if the id is taken. */
   createOrder(order: Order): Promise<void>;

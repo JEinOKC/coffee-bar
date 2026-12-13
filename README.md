@@ -2,7 +2,7 @@
 
 A home coffee bar on your own AWS account. Guests order from a menu of drinks the house can make right now; baristas claim orders and make them from step-by-step recipes; everyone sees when a drink is ready.
 
-**Status:** early. Design docs, table layout, infrastructure outline and the commit guard are in place. The API checks roles on every route and runs the order flow (menu, place, queue, claim, steps, ready, picked up, cancel); recipe, shelf and People editing, and the screens, are not built yet.
+**Status:** early. Design docs, table layout, infrastructure outline and the commit guard are in place. All 27 API routes are built and tested: the order flow (menu, place, queue, claim, steps, ready with an optional email, picked up, cancel, order again), designing drinks with step-by-step recipes and photos, the shelf with rough stock levels and a shopping list, and the People list with barista and guest roles. The screens are not built yet, and nothing is deployed.
 
 ## Layout
 

@@ -4,6 +4,7 @@
 import { hasRole, ownsOrIsBarista } from '../access.js';
 import { etagOf, HttpError, json, withETag, type Request } from '../http.js';
 import { inStockChoices, isOut, missingFor, shelfMap } from '../stock.js';
+import { readyEmail, type Mailer } from '../mailer.js';
 import type { OrderChange, Store } from '../store.js';
 import type { Drink, Order, OrderItem, Person } from '../types.js';
 
@@ -11,6 +12,8 @@ export interface OrderDeps {
   store: Store;
   now: () => Date;
   newId: (now: Date) => string;
+  /** Sends the "drink is ready" email; without one, orders can't ask for it. */
+  mailer?: Mailer;
 }
 
 export const LIMITS = { items: 10, forName: 60, note: 280, mine: 20 };
@@ -37,12 +40,22 @@ async function visibleOrder(store: Store, req: Request): Promise<Order> {
 }
 
 export async function placeOrder(req: Request, deps: OrderDeps) {
-  const body = req.body as { items?: unknown; forName?: unknown; note?: unknown } | undefined;
-  if (!body || typeof body !== 'object') throw new HttpError(400, 'send the order as a JSON object');
+  return place(req.caller, req.body, deps);
+}
+
+/** Checks an order against the menu and the shelf, then saves it (R9). */
+async function place(caller: Person, raw: unknown, deps: OrderDeps) {
+  const body = raw as { items?: unknown; forName?: unknown; note?: unknown; emailWhenReady?: unknown } | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'send the order as a JSON object');
   if (!Array.isArray(body.items) || body.items.length === 0) throw new HttpError(400, 'an order needs at least one drink');
   if (body.items.length > LIMITS.items) throw new HttpError(400, `an order can have at most ${LIMITS.items} drinks`);
-  const forName = str(body.forName, 'forName', LIMITS.forName) ?? req.caller.name;
+  const forName = str(body.forName, 'forName', LIMITS.forName) ?? caller.name;
   const note = str(body.note, 'note', LIMITS.note);
+  if (body.emailWhenReady !== undefined && typeof body.emailWhenReady !== 'boolean') {
+    throw new HttpError(400, 'emailWhenReady must be true or false');
+  }
+  if (body.emailWhenReady && !deps.mailer) throw new HttpError(400, 'the ready email is not set up');
+  const emailWhenReady = body.emailWhenReady === true;
 
   const shelf = shelfMap(await deps.store.listShelf());
   const drinks = new Map<string, Drink | undefined>();
@@ -88,17 +101,40 @@ export async function placeOrder(req: Request, deps: OrderDeps) {
   const now = deps.now();
   const order: Order = {
     orderId: deps.newId(now),
-    placedBy: req.caller.email,
-    placedByName: req.caller.name,
+    placedBy: caller.email,
+    placedByName: caller.name,
     forName,
     ...(note ? { note } : {}),
     items,
+    ...(emailWhenReady ? { emailWhenReady } : {}),
     status: 'ordered',
     createdAt: now.toISOString(),
     version: 1,
   };
   await deps.store.createOrder(order);
-  return json(201, view(order, req.caller), { location: `/api/orders/${order.orderId}` });
+  return json(201, view(order, caller), { location: `/api/orders/${order.orderId}` });
+}
+
+/**
+ * Orders the same again (R15): the caller's own earlier order, with the same
+ * drinks, choices, name and note, checked against what is in stock now.
+ */
+export async function reorder(req: Request, deps: OrderDeps) {
+  const o = await deps.store.getOrder(req.params.orderId);
+  // Only the person who placed it; to anyone else it doesn't exist.
+  if (!o || o.placedBy !== req.caller.email) throw new HttpError(404, 'no such order');
+  const b = req.body === undefined ? {} : (req.body as Record<string, unknown>);
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'send the reorder as a JSON object');
+  return place(
+    req.caller,
+    {
+      items: o.items.map((i) => ({ drinkId: i.drinkId, choices: i.choices })),
+      forName: o.forName,
+      ...(o.note ? { note: o.note } : {}),
+      emailWhenReady: b.emailWhenReady ?? (o.emailWhenReady && !!deps.mailer),
+    },
+    deps,
+  );
 }
 
 export async function myOrders(req: Request, deps: OrderDeps) {
@@ -132,8 +168,12 @@ export async function queue(req: Request, deps: OrderDeps) {
  * why: gone (404), someone else's claim (403 or 409, with who), or wrong status (409).
  */
 async function change(req: Request, deps: OrderDeps, c: OrderChange, mustBeClaimer: boolean) {
+  return json(200, view(await applyChange(req, deps, c, mustBeClaimer), req.caller));
+}
+
+async function applyChange(req: Request, deps: OrderDeps, c: OrderChange, mustBeClaimer: boolean): Promise<Order> {
   const updated = await deps.store.changeOrder(req.params.orderId, c);
-  if (updated) return json(200, view(updated, req.caller));
+  if (updated) return updated;
 
   const o = await deps.store.getOrder(req.params.orderId);
   if (!o || !ownsOrIsBarista(req.caller, o)) throw new HttpError(404, 'no such order');
@@ -201,12 +241,25 @@ export async function step(req: Request, deps: OrderDeps) {
 }
 
 export async function ready(req: Request, deps: OrderDeps) {
-  return change(
+  const updated = await applyChange(
     req,
     deps,
     { from: ['claimed'], claimedBy: req.caller.email, set: { status: 'ready', readyAt: deps.now().toISOString() } },
     true,
   );
+  // The order is ready whether or not the email goes; the answer says which.
+  if (!updated.emailWhenReady) return json(200, view(updated, req.caller));
+  let readyEmailResult: 'sent' | 'failed' | 'not set up' = 'not set up';
+  if (deps.mailer) {
+    try {
+      await deps.mailer.send(readyEmail(updated));
+      readyEmailResult = 'sent';
+    } catch (err) {
+      console.error('ready email failed', (err as Error)?.name);
+      readyEmailResult = 'failed';
+    }
+  }
+  return json(200, { ...view(updated, req.caller), readyEmail: readyEmailResult });
 }
 
 export async function pickedUp(req: Request, deps: OrderDeps) {

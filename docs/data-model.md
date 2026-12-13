@@ -9,12 +9,12 @@ Household volume is tiny (tens of drinks, a few dozen shelf items, about 20 orde
 | Entity | PK | SK | GSI1PK / GSI1SK | GSI2PK / GSI2SK | Main attributes |
 | --- | --- | --- | --- | --- | --- |
 | Person | `PERSON#<email>` | `PROFILE` | `PEOPLE` / `<display name>` | | `email`, `name`, `roles` (set of `barista`, `guest`), `updatedAt` |
-| Drink | `DRINK#<drinkId>` | `META` | `DRINKS` / `<category>#<name>` | | `name`, `description`, `category` (hot, iced, espresso, brewed, no coffee), `glass`, `photoKey`, `needs` (list of shelf item IDs: every ingredient and tool), `updatedAt` |
+| Drink | `DRINK#<drinkId>` | `META` | `DRINKS` / `<category>#<name>` | | `name`, `description`, `category` (hot, iced, espresso, brewed, no coffee), `glass`, `photoKey`, `tools` (shelf item IDs of the machines and tools picked), `needs` (list of shelf item IDs the drink can't be made without, worked out on save), `updatedAt` |
 | Drink ingredient | `DRINK#<drinkId>` | `ING#<nnn>` | | | `itemId`, `amount`, `units`, `note`, `optional` |
 | Drink step | `DRINK#<drinkId>` | `STEP#<nnn>` | | | `action` (text), optional `itemId`, `amount`, `units`, `toolId`, `timerSeconds`, `temperature` |
 | Drink choice group | `DRINK#<drinkId>` | `CHOICE#<group>` | | | `group` (milk, syrup, size), `options` (list of `{ label, itemId? }`), `default` |
-| Shelf item | `SHELF` | `ITEM#<itemId>` | | | `name`, `kind` (`supply` or `machine`), `group` (Coffee, Milk, Syrup, Equipment...), `level` (`just_refilled`, `plenty`, `low`, `out`) for supplies, `state` (`working`, `out`) for machines, `updatedAt`, `updatedBy` |
-| Order | `ORDER#<orderId>` | `META` | `QUEUE` / `<createdAt>#<orderId>` while open | `ORDERS#<email>` / `<createdAt>` | `placedBy` (email), `placedByName`, `forName`, `note`, `items` (list of `{ drinkId, drinkName, choices, stepCount }`), `status`, `claimedBy`, `claimedByName`, `currentStep` (`{ item, step }`), `createdAt`, `claimedAt`, `readyAt`, `pickedUpAt`, `cancelledAt`, `version` |
+| Shelf item | `SHELF` | `ITEM#<itemId>` | | | `name`, `kind` (`supply` or `machine`), `group` (Coffee, Milk, Syrup, Equipment...), `level` (`just_refilled`, `plenty`, `low`, `out`) for supplies, `state` (`working`, `out`) for machines, `updatedAt`, `updatedBy` (the barista's display name, never an email) |
+| Order | `ORDER#<orderId>` | `META` | `QUEUE` / `<createdAt>#<orderId>` while open | `ORDERS#<email>` / `<createdAt>` | `placedBy` (email), `placedByName`, `forName`, `note`, `emailWhenReady`, `items` (list of `{ drinkId, drinkName, choices, stepCount }`), `status`, `claimedBy`, `claimedByName`, `currentStep` (`{ item, step }`), `createdAt`, `claimedAt`, `readyAt`, `pickedUpAt`, `cancelledAt`, `version` |
 
 `<nnn>` is a zero-padded position (001, 002...) so steps and ingredients sort in order. IDs are ULIDs, so they sort by time. Emails are stored lower-case.
 
@@ -30,7 +30,10 @@ Household volume is tiny (tens of drinks, a few dozen shelf items, about 20 orde
 | Save a drink (R1, R2) | TransactWriteItems: put META, put each ING#/STEP#/CHOICE#, delete rows no longer present (a drink stays well under the 100-item limit) |
 | Copy a drink (R3) | Query the drink, write it back under a new ID |
 | Shelf (R4, R16) | Query `PK = SHELF`; flag `low` and `out` in Lambda |
-| Set a level | UpdateItem on the shelf item |
+| Set a level | UpdateItem on the shelf item, with condition `attribute_exists(PK)` |
+| Add or remove a shelf item | PutItem with `attribute_not_exists(PK)`; DeleteItem with `attribute_exists(PK)` (the API first checks that no drink uses it) |
+| Delete a drink | Query its rows' SKs, then TransactWriteItems deleting each |
+| Change the People list | PutItem the person (roles as a string set, `GSI1SK` = lower-case name); DeleteItem with `attribute_exists(PK)` |
 | What to buy (R6) | Menu Queries; list out-or-low items that block the most drinks |
 | Place an order (R9) | PutItem with `status = ordered` and the QUEUE and ORDERS keys |
 | Order queue (R10) | Query GSI1 `QUEUE`, oldest first. Polled every 2 s; the API returns an ETag (hash of the open orders' `version`s) and answers 304 when nothing changed |

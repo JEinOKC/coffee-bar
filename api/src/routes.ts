@@ -33,13 +33,13 @@ export const routes: Route[] = [
   { method: 'POST', path: '/api/shelf', access: 'barista', requirement: 'R4', summary: 'Add a supply or machine' },
   { method: 'PATCH', path: '/api/shelf/{itemId}', access: 'barista', requirement: 'R4', summary: 'Set a level or machine state, or rename' },
   { method: 'DELETE', path: '/api/shelf/{itemId}', access: 'barista', summary: 'Remove a shelf item no drink uses' },
-  { method: 'GET', path: '/api/shopping-list', access: 'barista', requirement: 'R6', summary: 'What to buy to unlock more drinks (later release)' },
+  { method: 'GET', path: '/api/shopping-list', access: 'barista', requirement: 'R6', summary: 'What to buy or fix to unlock more drinks' },
 
   { method: 'POST', path: '/api/orders', access: 'guest', requirement: 'R9', summary: 'Place an order: drinks, choices, note, and who it is for' },
   { method: 'GET', path: '/api/orders/mine', access: 'guest', requirement: 'R14, R15', summary: 'My recent orders and their status' },
   { method: 'GET', path: '/api/orders/{orderId}', access: 'order-owner-or-barista', requirement: 'R14', summary: 'One order and its status' },
   { method: 'POST', path: '/api/orders/{orderId}/cancel', access: 'order-owner-or-barista', summary: 'Cancel an order nobody has claimed yet' },
-  { method: 'POST', path: '/api/orders/{orderId}/reorder', access: 'guest', requirement: 'R15', summary: 'Order the same again (later release)' },
+  { method: 'POST', path: '/api/orders/{orderId}/reorder', access: 'guest', requirement: 'R15', summary: 'Order the same again' },
 
   { method: 'GET', path: '/api/queue', access: 'barista', requirement: 'R10', summary: 'Open orders, oldest first; polled every 2 s with ETag' },
   { method: 'POST', path: '/api/orders/{orderId}/claim', access: 'barista', requirement: 'R11', summary: 'Claim an order; only the first claim wins' },
