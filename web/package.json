@@ -1,0 +1,7 @@
+{
+  "name": "@coffee-bar/web",
+  "private": true,
+  "scripts": {
+    "build": "echo \"web: not built yet; see web/README.md\""
+  }
+}

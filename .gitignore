@@ -1,0 +1,21 @@
+# Private values the commit guard blocks. Never commit.
+.private-values
+# Real config for local work. Only the example is tracked.
+config/*.local.json
+.env
+.env.*
+
+# Build output and installs
+node_modules/
+dist/
+out/
+.next/
+coverage/
+
+# CDK writes account IDs and lookups here, so keep it local.
+infra/cdk.out/
+infra/cdk.context.json
+cdk.context.json
+
+.DS_Store
+*.log

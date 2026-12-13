@@ -1,0 +1,40 @@
+# Coffee bar app
+
+A home coffee bar on your own AWS account. Guests order from a menu of drinks the house can make right now; baristas claim orders and make them from step-by-step recipes; everyone sees when a drink is ready.
+
+**Status:** skeleton. Design docs, table layout, API list, infrastructure outline and the commit guard are in place; screens and handlers are not built yet.
+
+## Layout
+
+| Folder | What is in it |
+| --- | --- |
+| `web/` | Phone-first front end, a static Next.js export served from S3 and CloudFront (placeholder) |
+| `api/` | Lambda code: Cloudflare Access token check, route list with roles, router stub, table keys |
+| `infra/` | AWS CDK v2 (TypeScript): DynamoDB table, S3 buckets, CloudFront, HTTP API, Lambdas |
+| `config/` | `app.example.json` with placeholders; your real `app.local.json` is git-ignored |
+| `docs/` | [Requirements](docs/requirements.md), [decision record](docs/decisions/0001-serverless-aws.md), [screens](docs/screens.md), [data model](docs/data-model.md), [API](docs/api.md), [configuration](docs/configuration.md) |
+| `scripts/` | The commit guard and its tests |
+
+## Stack
+
+All serverless in us-east-1: S3 + CloudFront for the site, API Gateway HTTP API + Lambda (Node.js 22, arm64), one on-demand DynamoDB table. Cloudflare proxies the app's hostname and guards it with Cloudflare Access (emailed one-time code); the API verifies the Access token on every call and maps the email to roles (barista, guest). Estimated cost: well under $1 a month at household use.
+
+## Getting started
+
+```sh
+git config core.hooksPath .githooks      # turn on the commit guard
+cp .private-values.example .private-values   # list your private values
+cp config/app.example.json config/app.local.json
+npm install
+npm run synth
+```
+
+Deployed settings come from Parameter Store; see [docs/configuration.md](docs/configuration.md).
+
+## Keeping it public-safe
+
+This repository is meant to be public. A pre-commit hook and a CI job block commits that contain your domain, emails, names, AWS account IDs or ARNs. See [docs/configuration.md](docs/configuration.md#the-commit-guard).
+
+## Credits
+
+Screens adapted from Personal Coffeshop and data model ideas from Bar Assistant, both MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,0 +1,11 @@
+# Copy this file to .private-values (git-ignored) and put one real value per line.
+# The commit guard blocks any commit whose files or message contain one of them.
+# Single words (like a first name) match as whole words, case-insensitive.
+# Everything else matches anywhere, case-insensitive.
+#
+# your-domain.example
+# your-team.cloudflareaccess.com
+# you@example.com
+# someone-else@example.com
+# YourFirstName
+# 123456789012   (your AWS account ID; 12-digit numbers are blocked anyway)

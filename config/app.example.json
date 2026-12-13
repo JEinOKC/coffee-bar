@@ -1,0 +1,11 @@
+{
+  "_comment": "Copy to config/app.local.json (git-ignored) for local work. Deployed values live in Parameter Store under parameterPrefix.",
+  "region": "us-east-1",
+  "parameterPrefix": "/coffee-bar",
+  "appHostname": "coffee.example.com",
+  "accessTeamDomain": "your-team.cloudflareaccess.com",
+  "accessAudience": "0000000000000000000000000000000000000000000000000000000000000000",
+  "firstBaristaEmail": "barista@example.com",
+  "readyEmailFrom": "coffee@example.com",
+  "certificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+}

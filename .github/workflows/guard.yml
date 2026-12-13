@@ -1,0 +1,24 @@
+name: Private value guard
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the guard
+        run: node --test scripts/check-private.test.mjs
+      - name: Scan every tracked file
+        # Optional repository secret: newline-separated private values to block.
+        env:
+          PRIVATE_VALUES: ${{ secrets.PRIVATE_VALUES }}
+        run: node scripts/check-private.mjs --all
